@@ -273,7 +273,7 @@ const IS_MAC = /Mac/i.test(
   (navigator.userAgentData && navigator.userAgentData.platform) ||
   navigator.platform ||
   navigator.userAgent
-) || /[?&]mac=1/.test(location.search);
+) || window.matchMedia("(pointer: coarse)").matches || /[?&]mac=1/.test(location.search);
 
 const glyphCache = new Map();
 const glyphSeen = new Map();
@@ -2292,7 +2292,12 @@ function mpConnect(){
   });
 
   socket.on("enemyState", (data) => {
-    if(mpIsHost) return; // host is authoritative — ignore our own reflected data
+    (data.worms || []).forEach(w => {
+      if(!w.h) return;
+      let j = 0;
+      w.history = Array.from({length:w.n}, (_,k) =>
+        (k===0||k===3||k%7===0||k%7===4) ? {x:w.h[j++], y:w.h[j++]} : null);
+    });
     if(data.scoreLeft !== undefined) scoreLeft = data.scoreLeft;
 
     // host sent everyone back to the party lobby
@@ -2874,8 +2879,11 @@ function mpBuildFast(){
     enemyBullets: bullets.filter(b=>b.enemyBullet && b.nid!==undefined).map(b=>({nid:b.nid,x:mpR(b.x),y:mpR(b.y),dx:Math.round(b.dx*100)/100,dy:Math.round(b.dy*100)/100,glyph:b.glyph,dmg:b.dmg})),
     waves: wavesMode ? mpBuildWaves() : undefined,
     bossEnemies: bossEnemies.map(e=>({id:e.id,x:mpR(e.x),y:mpR(e.y),health:e.health,maxHealth:e.maxHealth,gug:e.gug?1:0,gravity:e.gravity,gOwner:e.gOwner,gvx:e.gravity==="fly"?mpR(e.gvx):undefined,gvy:e.gravity==="fly"?mpR(e.gvy):undefined})),
-    worms: worms.map(w=>({id:w.id,x:mpR(w.x),y:mpR(w.y),segments:w.segments,
-      history:w.history.slice(0,(w.segments*w.segmentSpacing)+30).map((p,k)=>(k===0||k===3||k%7===0||k%7===4)?{x:mpR(p.x),y:mpR(p.y)}:null)}))
+    worms: worms.map(w=>{
+      const n = Math.min(w.history.length, w.segments*w.segmentSpacing+30), h = [];
+      for(let k=0;k<n;k++) if(k===0||k===3||k%7===0||k%7===4) h.push(mpR(w.history[k].x), mpR(w.history[k].y));
+      return {id:w.id, x:mpR(w.x), y:mpR(w.y), segments:w.segments, n, h};
+    })
   };
 }
 // Slow packet (~15/sec, plus instantly when something changes): items + walls.
@@ -3764,7 +3772,7 @@ const __soundPools = {};       // url -> list of reusable audio elements
 const WA = (IS_MAC && (window.AudioContext || window.webkitAudioContext)) ? new (window.AudioContext || window.webkitAudioContext)() : null;
 const waBuffers = {};
 const waLast = {};
-const waActive = new Set();
+document.addEventListener("touchend", () => { if(WA && WA.state !== "running") WA.resume(); }, true);
 function playSound(url){
   if(!WA) return playSound_old(url);
   const b = waBuffers[url];
@@ -12602,7 +12610,7 @@ if (previewTurret) {
       ctx.globalAlpha = 0.7;
       ctx.fillStyle = mpSafeColor(rp.color) || "cyan";
       if(!rp.car){
-        if(playerGlow){
+        if(playerGlow && !IS_MAC){
           ctx.save();
           ctx.shadowColor = mpSafeColor(rp.color) || "cyan";
           ctx.shadowBlur = 18;
