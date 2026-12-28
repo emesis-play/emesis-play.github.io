@@ -508,9 +508,13 @@ let worldItems = [];     // items on the ground
 let flashOnShoot = true; // NEW: toggle for muzzle flash / screen flash
 
 // ============ GAME MODE SELECT ============
-let gameModeOptions = ["Classic", "Openworld", "Followcamera", "Waves"];
-const mpGameModeOptions = ["Classic", "Openworld", "Followcamera", "Waves"];
+let gameModeOptions = ["Classic", "Openworld", "Followcamera", "Waves", "Score",];
+const mpGameModeOptions = ["Classic", "Openworld", "Followcamera", "Waves", "Score",];
 let wavesMode = false;
+let scoreMode = false;          // true when playing Score mode
+let scoreOpenWorld = false;   // the toggle
+let scoreBonus = 0;   // points from pickups
+let scoreLeft = 2 * 60 * 1000;  // time left, in milliseconds
 let playerMode = false;
 let newblood = true;   // true = new smooth blood burst, false = old blood
 let selectedGameMode = 0;
@@ -530,6 +534,7 @@ const modeImages = {
   Classic: new Image(),
   Openworld: new Image(),
   Followcamera: new Image(),
+    Score: new Image(),
   Player: new Image()
 };
 
@@ -537,6 +542,7 @@ modeImages.Classic.src = "https://file.garden/Zfwe_2Ig9weivlFh/classic.png"
 modeImages.Openworld.src = "https://file.garden/Zfwe_2Ig9weivlFh/openworld.png"
 modeImages.Followcamera.src = "https://file.garden/Zfwe_2Ig9weivlFh/follow.png"
 modeImages.Waves.src = "https://file.garden/Zfwe_2Ig9weivlFh/waves.png"
+modeImages.Score.src = "https://file.garden/Zfwe_2Ig9weivlFh/score.png"
 modeImages.Player.src = "https://file.garden/Zfwe_2Ig9weivlFh/jessface.png"
 
 function isCameraActive() {
@@ -1392,6 +1398,7 @@ function drawMpLobbySettings(){
     "Inf Ammo: " + (infAmmoEnabled ? "ON" : "OFF"),
     "Revive Mode: " + (mpReviveMode ? "ON" : "OFF"),
     "Cheats: " + cheatLabel,
+    "Open World (Score): " + (scoreOpenWorld ? "ON" : "OFF"),
     "Public Party: " + (mpPublic ? "ON" : "OFF")
   ];
   if(mpIsHost) rows.push("Start Game");
@@ -1428,8 +1435,9 @@ function mpApplyGameMode(mode){
   if(mpGameModeOptions.indexOf(mode) === -1) mode = "Classic";
   mpGameMode = mode;
   wavesMode = (mode === "Waves");
-  openWorldMode = (mode === "Openworld");
-  followCameraMode = (mode === "Followcamera" || mode === "Openworld");
+  scoreMode = (mode === "Score");
+  openWorldMode = (mode === "Openworld" || (scoreMode && scoreOpenWorld));
+  followCameraMode = (mode === "Followcamera" || openWorldMode);
 }
 
 function mpChangeLobbySetting(step){
@@ -1450,12 +1458,15 @@ function mpChangeLobbySetting(step){
   } else if(mpLobbySel === 6){
     const order = ["everyone","host","off"];
     mpCheatsMode = order[(order.indexOf(mpCheatsMode) + step + order.length) % order.length];
+      } else if(mpLobbySel === 7){
+    scoreOpenWorld = !scoreOpenWorld;
+    mpApplyGameMode(mpGameMode);
   }
 }
 
 function mpBroadcastLobbySettings(){
   if(socket && mpPartyCode && mpIsHost){
-    mpLobbyInit(); socket.emit("setPartyInfo", { name: mpPartyName, isPublic: mpPublic, gameMode: mpGameMode }); socket.emit("enemyState", { partyName: mpPartyName, partyPublic: mpPublic ? 1 : 0, cheatsMode: mpCheatsMode, gameMode: mpGameMode, instakill: instakillEnabled ? 1 : 0, infammo: infAmmoEnabled ? 1 : 0, bigInventory: bigInventoryEnabled ? 1 : 0, difficulty: difficulty, reviveMode: mpReviveMode ? 1 : 0 });
+    mpLobbyInit(); socket.emit("setPartyInfo", { name: mpPartyName, isPublic: mpPublic, gameMode: mpGameMode }); socket.emit("enemyState", { scoreWorld: scoreOpenWorld ? 1 : 0, partyName: mpPartyName, partyPublic: mpPublic ? 1 : 0, cheatsMode: mpCheatsMode, gameMode: mpGameMode, instakill: instakillEnabled ? 1 : 0, infammo: infAmmoEnabled ? 1 : 0, bigInventory: bigInventoryEnabled ? 1 : 0, difficulty: difficulty, reviveMode: mpReviveMode ? 1 : 0 });
   }
 }
 // the host keeps re-sending while in the lobby so players who join late still get the settings
@@ -2282,6 +2293,7 @@ function mpConnect(){
 
   socket.on("enemyState", (data) => {
     if(mpIsHost) return; // host is authoritative — ignore our own reflected data
+    if(data.scoreLeft !== undefined) scoreLeft = data.scoreLeft;
 
     // host sent everyone back to the party lobby
     if(data.backToParty){
@@ -2310,7 +2322,8 @@ function mpConnect(){
     if(data.hostCountdown){ mpClientCountdownStart = performance.now(); return; }
     // cheats setting from the host
     if(data.cheatsMode !== undefined){ mpCheatsMode = data.cheatsMode; }
-    if(data.gameMode !== undefined && data.gameMode !== mpGameMode){ mpApplyGameMode(data.gameMode); }
+        if(data.scoreWorld !== undefined){ scoreOpenWorld = !!data.scoreWorld; }
+    if(data.gameMode !== undefined){ mpApplyGameMode(data.gameMode); }
     if(data.instakill !== undefined){ instakillEnabled = !!data.instakill; }
     if(data.infammo !== undefined){ infAmmoEnabled = !!data.infammo; }
     if(data.bigInventory !== undefined){ bigInventoryEnabled = !!data.bigInventory; }
@@ -2849,6 +2862,7 @@ function mpConnect(){
 function mpBuildFast(){
   return {
     t: mpFrameT,
+    scoreLeft: scoreMode ? scoreLeft : undefined,
     enemies: enemies.map(e=>{
       const o = { id:e.id, x:mpR(e.x), y:mpR(e.y), health:e.health, fl: e.fleeing ? 1 : undefined };
       if(e.gravity){ o.gravity = e.gravity; o.gOwner = e.gOwner; if(e.gravity === "fly"){ o.gvx = mpR(e.gvx); o.gvy = mpR(e.gvy); } }
@@ -3506,6 +3520,7 @@ document.addEventListener("keydown", (e) => {
   if (gameState !== "playing" || !mpPartyCode || !player || !player.alive) return;
   if (e.mpRevivePress || (mpReviveOn() && mpReviveTarget)) return;   // reviving someone: don't drop ammo
   if (infAmmoEnabled) return;
+    if (scoreMode) return;   // no dropping ammo in Score mode
   const AMMO_PER_PICKUP = 5;
   if (player.ammo < AMMO_PER_PICKUP) return;
   player.ammo -= AMMO_PER_PICKUP;
@@ -4557,10 +4572,14 @@ if(choice==="Start Game"){
 
       wavesMode = selectedMode === "Waves";
       playerMode = selectedMode === "Player";
-      openWorldMode = selectedMode === "Openworld";
-      followCameraMode =
-        selectedMode === "Followcamera" ||
-        selectedMode === "Openworld";
+      scoreMode = selectedMode === "Score";
+      openWorldMode = selectedMode === "Openworld" || (scoreMode && scoreOpenWorld);
+      followCameraMode = selectedMode === "Followcamera" || openWorldMode;
+
+      // build the settings list, with the extra row only for Score
+      gameSettingsOptions = ["Difficulty", "Instakill", "Big Inventory", "Inf Ammo"];
+      if (scoreMode) gameSettingsOptions.push("Open World");
+      gameSettingsOptions.push("Start Game", "Back");
 
       gameState = "gamesettings";
       selectedSettingsOption = gameSettingsOptions.indexOf("Start Game");   // Start Game is pre-selected
@@ -4601,12 +4620,17 @@ if(choice==="Start Game"){
       else if(selectedSettingsOption === 3){
         infAmmoEnabled = !infAmmoEnabled;
       }
-      else if(selectedSettingsOption === 4){
+      else if(gameSettingsOptions[selectedSettingsOption] === "Open World"){
+        scoreOpenWorld = !scoreOpenWorld;
+        openWorldMode = scoreOpenWorld;
+        followCameraMode = scoreOpenWorld;
+      }
+      else if(gameSettingsOptions[selectedSettingsOption] === "Start Game"){
         stopTitleMusic();
         gameState = "intro";
         playIntroSequence();
       }
-      else if(selectedSettingsOption === 5){
+            else if(gameSettingsOptions[selectedSettingsOption] === "Back"){
         gameState = "modeselect";
       }
     }
@@ -9100,7 +9124,8 @@ healthKits.forEach((h, hi) => {
   if (Math.hypot(player.x - h.x, player.y - h.y) < 20) {
     const hpGain = Math.min(25, player.maxHealth - player.health);
     player.health = Math.min(player.maxHealth, player.health + 25);
-    spawnFloatText("+" + Math.round(Math.max(0, hpGain)) + " health", h.x, h.y - 12);
+        spawnFloatText("+" + Math.round(Math.max(0, hpGain)) + " health", h.x, h.y - 12);
+    if (hpGain > 0) addScore(50);
     healthKits.splice(hi, 1);
 
     // 🔔 Play pickup sound
@@ -10412,6 +10437,7 @@ enemyshootkick();
     if(!p.tw && !p.local && Math.hypot(player.x-p.x,player.y-p.y)<20){
       player.ammo+=5;
       spawnFloatText("+5 ammo", p.x, p.y - 12);
+            addScore(25);
       pickups.splice(pi,1);
       playSound("https://file.garden/Zfwe_2Ig9weivlFh/pickup.wav");
       if(isMultiplayerClient && p.id !== undefined){
@@ -12057,6 +12083,7 @@ else if (gameState === "gamesettings") {
       "Inf Ammo: " + (infAmmoEnabled ? "ON" : "OFF")
     ];
 
+    if (scoreMode) topLabels.push("Open World: " + (scoreOpenWorld ? "ON" : "OFF"));
     topLabels.forEach((label, index) => {
         ctx.fillStyle =
           index === selectedSettingsOption ? "yellow" : "white";
@@ -12068,7 +12095,8 @@ else if (gameState === "gamesettings") {
     const bottomLabels = ["Start Game", "Back"];
 
     bottomLabels.forEach((label, i) => {
-        const index = i + 4; // these come after Difficulty(0), Instakill(1), Big Inventory(2) and Inf Ammo(3)
+
+                const index = i + topLabels.length;
         ctx.fillStyle =
           index === selectedSettingsOption ? "yellow" : "white";
 
@@ -12395,7 +12423,7 @@ if (window.lastWormWarning) {
     const a = 0.9 * (1 - since / el.duration);
     ctx.globalAlpha = a;
 
-    ctx.fillText(el.text, canvas.width / 2, 90);
+    ctx.fillText(el.text, canvas.width / 2, scoreMode ? 120 : 90);
 
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -13204,7 +13232,14 @@ gameOverMusic.play();
   // ===== TEXT =====
   ctx.fillStyle = lightMode ? "black" : "white";
   ctx.font = "40px sans-serif";
-  ctx.fillText("𝒢𝒶𝓂ℯ ℴ𝓋ℯ𝓇", canvas.width/2 - 80, canvas.height/2 - 100);
+  if (scoreMode && mpPartyCode) {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.fillText(scoreWinnerText(), canvas.width/2, canvas.height/2 - 100);
+    ctx.restore();
+  } else {
+    ctx.fillText("𝒢𝒶𝓂ℯ ℴ𝓋ℯ𝓇", canvas.width/2 - 80, canvas.height/2 - 100);
+  }
 
   ctx.font = "16px sans-serif";
 
@@ -13279,13 +13314,13 @@ gameOverMusic.play();
     goSel = 1;
     // joined players can't retry: tell them to wait for the host
     ctx.fillStyle = lightMode ? "black" : "white";
-    ctx.fillText("Wait for the host to retry or", canvas.width/2, canvas.height/2 + 25);
+    ctx.fillText("Wait for the host to retry or", canvas.width/2, canvas.height/2 + (scoreMode ? 75 : 25));
   }
   const goHostMp = !!mpPartyCode && mpIsHost;
   const goOptions = goClientOnly ? [["Back to title", 1]] : (goHostMp ? [["Retry", 0], ["Back to party", 2], ["Back to title", 1]] : [["Retry", 0], ["Back to title", 1]]);
   goOptions.forEach(([txt, idx], i) => {
     ctx.fillStyle = (idx === goSel) ? "yellow" : (lightMode ? "black" : "white");
-    ctx.fillText(txt, canvas.width/2, canvas.height/2 + 55 + i * 24);
+    ctx.fillText(txt, canvas.width/2, canvas.height/2 + (scoreMode ? 105 : 55) + i * 24);
   });
   mpDrawScoreboard();   // everyone's kills on the side (multiplayer only)
   ctx.restore();
@@ -15551,7 +15586,329 @@ const __eyesSpawnTree = spawnTree;
 spawnTree = function(){ if(eyes.spawnBlock) return; return __eyesSpawnTree.apply(this, arguments); };
 /* =============== END /eyeswide EVENT =============== */
 </script>
-<!-- ===================== EMESIS MOBILE CONTROLS (START) ===================== -->
+<script>
+/* =============== SCORE MODE =============== */
+
+// ---- settings you can change ----
+const SCORE_PER_KILL = 100;
+const SCORE_TIME_MS = 3 * 60 * 1000;   // 3 minutes
+const SCORE_FADE_MS = 2000;            // how long enemies take to fade
+const RAINBOW_KILLS = 6;               // this many kills...
+const RAINBOW_WINDOW_MS = 3000;        // ...within this time = rainbow
+const SCORE_GRADES = [ [10000,"S"], [7000,"A"], [4500,"B"], [2500,"C"], [1000,"D"], [0,"F"] ];
+
+// ---- things the game remembers ----
+let scoreShown = 0;       // the number on screen (counts up to the real score)
+let scorePop = 0;         // 1 = just bounced, 0 = resting
+let scoreLastKills = 0;
+let scoreKillTimes = [];  // when your recent kills happened
+let scoreGhosts = [];     // fading copies of enemies
+let scoreFadeStart = 0;   // 0 = not fading yet
+
+modeImages["Score"] = modeImages.Score;
+
+
+function scoreOn(){ return scoreMode && !tutorialActive; }
+function myScore(){ return kills * SCORE_PER_KILL + scoreBonus; }
+
+// ---- score sounds + "+N score" popup ----
+const plusScoreSoundURL = "https://file.garden/Zfwe_2Ig9weivlFh/plusscore.wav";
+const onFireSoundURL = "https://file.garden/Zfwe_2Ig9weivlFh/new_hiscore.wav";
+let scoreLastTickSound = 0;    // stops the tally tick from playing too fast
+let scoreWasOnFire = false;    // so the on fire sound only plays once each time
+
+function playSoundVol(url, vol){
+  const b = WA && waBuffers[url];
+  if (!b || b === "loading" || b === "failed") return playSound(url);   // not loaded yet: normal volume
+  if (WA.state === "suspended") WA.resume();
+  const now = performance.now();
+  if (waLast[url] && now - waLast[url] < 40) return;
+  waLast[url] = now;
+  const src = WA.createBufferSource();
+  const gain = WA.createGain();
+  src.buffer = b;
+  gain.gain.value = vol;
+  src.connect(gain);
+  gain.connect(WA.destination);
+  waActive.add(src);
+  src.onended = () => waActive.delete(src);
+  src.start(0);
+}
+
+function scorePopup(points){
+  if (!player || points <= 0) return;
+  spawnFloatText("+" + points + " score", player.x, player.y - 30, "yellow");
+  playSoundVol(plusScoreSoundURL, 0.5);
+}
+
+function addScore(points){
+  if (!scoreOn() || scoreFadeStart > 0) return;   // wrong mode, or time's up
+  scoreBonus += points;
+  scorePop = 1;                                   // bounce!
+  scorePopup(points);
+}
+
+function scoreCountKills(){
+  const now = performance.now();
+  const gained = kills - scoreLastKills;
+  if (gained > 0) {
+    scorePop = 1;
+    for (let i = 0; i < gained; i++) scoreKillTimes.push(now);
+    if (scoreFadeStart === 0) scorePopup(gained * SCORE_PER_KILL);
+  }
+  scoreLastKills = kills;
+  scoreKillTimes = scoreKillTimes.filter(t => now - t < RAINBOW_WINDOW_MS);
+
+  const missing = myScore() - scoreShown;
+  if (missing > 0) {
+    scoreShown += Math.ceil(missing * 0.06);                  // tally up
+    if (now - scoreLastTickSound >= 60) {
+      playSoundVol(tickSoundURL, 1.8);
+      scoreLastTickSound = now;
+    }
+  }
+
+  const onFire = scoreKillTimes.length >= RAINBOW_KILLS;
+  if (onFire && !scoreWasOnFire) playSound(onFireSoundURL);
+  scoreWasOnFire = onFire;
+  scorePop *= 0.92;                                           // shrink back
+}
+
+function scoreStartFade(){
+  scoreFadeStart = performance.now();
+  scoreGhosts = [];
+  enemies.forEach(e => scoreGhosts.push({ t: e.bird, x: e.x, y: e.y }));
+  bossEnemies.forEach(e => scoreGhosts.push({ t: e.gug ? "𓅃" : "♀", x: e.x, y: e.y }));
+  worms.forEach(w => {
+    for (let i = 0; i <= w.segments; i++) {
+      const p = w.history[i * w.segmentSpacing];
+      if (p) scoreGhosts.push({ t: "⋘", x: p.x, y: p.y });
+    }
+  });
+}
+
+function scoreClearEnemies(){
+  enemies.forEach(e => { if (e.aliveSound) e.aliveSound.pause(); });
+  enemies = [];
+  bossEnemies = [];
+  worms = [];
+  bullets = bullets.filter(b => !b.enemyBullet);
+  tree = null;
+  treeExists = true;            // stops a new tree appearing
+  inCar = false;
+  player.invulnerable = true;
+  player.shootingHeld = false;
+}
+
+function scoreTick(){
+  if (!scoreOn() || !player || gameState !== "playing") return;
+  if (mpHostPaused && isMultiplayerClient) return;
+
+  scoreCountKills();
+
+  if (scoreFadeStart === 0) {
+    if (isMultiplayerClient) {
+      // only the host is allowed to end the game
+      if (scoreLeft > 0) scoreLeft = Math.max(1, scoreLeft - STEP_MS);
+    } else {
+      scoreLeft = Math.max(0, scoreLeft - STEP_MS);
+    }
+    if (scoreLeft === 0) {
+      scoreFadeStart = performance.now();   // marks time as up, so no more points
+      scoreClearEnemies();
+      stopAllSounds();
+      mpTriggerGameOver();                  // this works in single player too
+    }
+  }
+}
+
+function scoreDrawHUD(){
+  const now = performance.now();
+  const normal = lightMode ? "black" : "white";
+  ctx.save();
+  ctx.textBaseline = "alphabetic";
+  if (shake > 0 && cameraShakeEnabled) {
+    const jumpX = (Math.random() - 0.5) * shake;   // left or right
+    const jumpY = (Math.random() - 0.5) * shake;   // up or down
+    ctx.translate(jumpX, jumpY);
+  }
+  // fading enemies
+  if (scoreGhosts.length) {
+    ctx.save();
+    applyCameraTransform();
+    ctx.globalAlpha = Math.max(0, 1 - (now - scoreFadeStart) / SCORE_FADE_MS);
+    ctx.font = textSize + "px sans-serif";
+    ctx.fillStyle = normal;
+    scoreGhosts.forEach(g => ctx.fillText(g.t, g.x, g.y));
+    ctx.restore();
+  }
+
+  // timer, middle of the screen
+  const secs = Math.ceil(scoreLeft / 1000);
+  const clock = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
+  ctx.font = "30px 'Times New Roman', Times, serif";
+  ctx.textAlign = "center";
+  ctx.fillStyle = secs <= 10 ? "red" : normal;
+  ctx.fillText(clock, canvas.width / 2, 82);
+
+  // score, right side
+  let y = inventoryUI.y + inventoryUI.slotH + 32;   // under the inventory
+  if (openWorldMode) y += 154;                      // under the mini map
+  y -= scorePop * 6;                                // little hop
+
+  ctx.font = Math.round(18 + scorePop * 10) + "px 'Times New Roman', Times, serif";
+  ctx.textAlign = "left";
+  const text = "Score: " + scoreShown;
+  let x = canvas.width - 8 - ctx.measureText(text).width;
+  const rainbow = scoreKillTimes.length >= RAINBOW_KILLS;
+
+  // draw one letter at a time so each can have its own color
+  for (let i = 0; i < text.length; i++) {
+    ctx.fillStyle = rainbow ? "hsl(" + Math.floor((now / 4 + i * 35) % 360) + ",100%,60%)" : normal;
+    ctx.fillText(text[i], x, y);
+    x += ctx.measureText(text[i]).width;
+  }
+  if (rainbow && Math.floor(now / 250) % 2 === 0) {
+  ctx.font = "28px 'Times New Roman', Times, serif";
+  ctx.textAlign = "right";
+  ctx.fillStyle = "yellow";
+  ctx.fillText("ON FIRE!", canvas.width - 8, y + 30);
+}
+  ctx.restore();
+}
+
+function scoreGrade(score){
+  return SCORE_GRADES.find(g => score >= g[0])[1];
+}
+
+let goScoreStamp = -1, goScoreLast = 0, goScoreDone = false;
+
+function scoreDrawGameOver(){
+  const elapsed = performance.now() - gameOverStart - 3100;   // wait for the other tallies
+  if (elapsed < 0) return;
+  const t = Math.min(1, elapsed / 1500);
+  const shown = Math.round(myScore() * (1 - Math.pow(1 - t, 3)));
+  const x = canvas.width / 2 - 50;                            // lines up with "Kills"
+
+  // new game over -> reset the sounds
+  if (goScoreStamp !== gameOverStart) { goScoreStamp = gameOverStart; goScoreLast = 0; goScoreDone = false; }
+  if (t >= 1) {
+    if (!goScoreDone) { playSound(tickDoneSoundURL); goScoreDone = true; }
+  } else if (shown !== goScoreLast) {
+    playSound(tickSoundURL);
+    goScoreLast = shown;
+  }
+
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.font = "24px 'Times New Roman', Times, serif";          // tallies are 16px
+  ctx.fillStyle = lightMode ? "black" : "white";
+  ctx.fillText("Score: " + shown, x, canvas.height / 2 + 15);
+  if (t >= 1) {
+    ctx.fillStyle = "yellow";
+    ctx.fillText("Rank: " + scoreGrade(myScore()), x, canvas.height / 2 + 45);
+  }
+  ctx.restore();
+}
+function scoreDrawFade(){
+  if (scoreFadeStart === 0) return;
+
+  // cover the whole screen, a bit more solid each frame
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, (performance.now() - scoreFadeStart) / SCORE_FADE_MS);
+  ctx.fillStyle = lightMode ? "#eee" : "black";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+
+  // then draw you again, on top of the cover
+  if (!player.alive) return;
+  ctx.save();
+  applyCameraTransform();
+  ctx.font = textSize + "px sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = lightMode ? "black" : "white";
+  drawPlayerBody(player.x, player.y, playerColorValue(), playerGlow);
+  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  ctx.translate(player.x, player.y);
+  ctx.rotate(angle);
+  if (mouse.x < player.x) ctx.scale(1, -1);
+  const gun = GUNS[player.currentGunKey];
+  if (gun) ctx.fillText(gun.glyph, 15, 5);
+  ctx.restore();
+}
+// ---- multiplayer ----
+function scoreList(){
+  const rows = [{ name: mpUsername || "You", score: myScore(), me: true }];
+  Object.keys(mpStats).forEach(id => {
+    if (socket && id === socket.id) return;
+    rows.push({ name: mpStats[id].name || "?", score: (mpStats[id].k || 0) * SCORE_PER_KILL, me: false });
+  });
+  return rows.sort((a, b) => b.score - a.score);   // highest first
+}
+
+function scoreWinnerText(){
+  const rows = scoreList();
+  if (rows.length > 1 && rows[0].score === rows[1].score) return "It's a Tie!";
+  return rows[0].name + " Wins!";
+}
+
+function scorePlace(n){
+  if (n % 100 >= 11 && n % 100 <= 13) return n + "th";
+  if (n % 10 === 1) return n + "st";
+  if (n % 10 === 2) return n + "nd";
+  if (n % 10 === 3) return n + "rd";
+  return n + "th";
+}
+
+const __scoreOldBoard = mpDrawScoreboard;
+mpDrawScoreboard = function(){
+  if (!scoreOn() || !mpPartyCode) return __scoreOldBoard();
+  ctx.save();
+  ctx.textAlign = "left";
+  const x = canvas.width - 220;
+  let y = 120;
+  ctx.font = "16px sans-serif";
+  ctx.fillStyle = lightMode ? "black" : "white";
+  ctx.fillText("Score", x, y);
+  ctx.font = "14px sans-serif";
+  scoreList().slice(0, 10).forEach((r, i) => {
+    y += 24;
+    ctx.fillStyle = r.me ? "yellow" : (lightMode ? "black" : "white");
+    ctx.fillText(scorePlace(i + 1) + "  " + r.name.slice(0, 14) + ": " + r.score, x, y);
+  });
+  ctx.restore();
+};
+
+// ---- plug Score mode into the game ----
+const __scoreOldReset = resetGame;
+resetGame = function(){
+  __scoreOldReset.apply(this, arguments);
+  scoreLeft = SCORE_TIME_MS;
+  scoreShown = 0;
+    scoreBonus = 0;
+  scorePop = 0;
+  scoreLastKills = 0;
+  scoreKillTimes = [];
+  scoreGhosts = [];
+  scoreFadeStart = 0;
+};
+
+const __scoreOldUpdate = update;
+update = function(time){
+  __scoreOldUpdate.apply(this, arguments);
+  scoreTick();
+};
+
+const __scoreOldDraw = draw;
+draw = function(){
+  __scoreOldDraw.apply(this, arguments);
+  if (!scoreOn() || !player) return;
+  if (gameState === "playing") { scoreDrawHUD(); scoreDrawFade(); }
+  else if (gameState === "gameover") scoreDrawGameOver();
+};
+/* =============== END SCORE MODE =============== */
+</script>
 <style>
   #mobUI, #mobUI * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; touch-action:none; }
   #mobUI {
