@@ -1041,7 +1041,7 @@ let mpCheatsMode = "host";        // "everyone" | "host" | "off"
 let mpGameMode = "Classic";   // "Classic" | "Openworld" | "Followcamera"
 let mpLobbySel = 0;           // host's selected lobby row: 0 Cheats, 1 Game Mode, 2 Instakill, 3 Difficulty, 4 Start Game
 let mpDifficultyShown = "Normal"; // what clients see of the host's difficulty
-const MP_LOBBY_ROWS = 9;   // 0-6 settings, 7 = Public Party, 8 = Start Game, -1 = party name
+const MP_LOBBY_ROWS = 10;   // 0-6 settings, 7 = Public Party, 8 = Start Game, -1 = party name
 
 let mpPartyName = "";
 let mpPartyNameBackup = "";
@@ -1089,10 +1089,16 @@ document.addEventListener("keydown", (e) => {
   }
 
   if(e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight"){
-    if(e.key === "ArrowUp") mpLobbySel = (mpLobbySel <= -1) ? MP_LOBBY_ROWS - 1 : mpLobbySel - 1;
-    else if(e.key === "ArrowDown") mpLobbySel = (mpLobbySel >= MP_LOBBY_ROWS - 1) ? -1 : mpLobbySel + 1;
-    else if(mpLobbySel === 7) mpPublic = !mpPublic;
-    else if(mpLobbySel >= 0 && mpLobbySel < 7) mpChangeLobbySetting(e.key === "ArrowRight" ? 1 : -1);
+    if(e.key === "ArrowUp"){
+      mpLobbySel = (mpLobbySel <= -1) ? MP_LOBBY_ROWS - 1 : mpLobbySel - 1;
+      if(mpLobbySel === 7 && mpGameMode !== "Score") mpLobbySel = 6;
+    }
+    else if(e.key === "ArrowDown"){
+      mpLobbySel = (mpLobbySel >= MP_LOBBY_ROWS - 1) ? -1 : mpLobbySel + 1;
+      if(mpLobbySel === 7 && mpGameMode !== "Score") mpLobbySel = 8;
+    }
+    else if(mpLobbySel === 8) mpPublic = !mpPublic;
+    else if(mpLobbySel >= 0 && mpLobbySel < 8) mpChangeLobbySetting(e.key === "ArrowRight" ? 1 : -1);
     mpBroadcastLobbySettings();
     click();
     e.stopImmediatePropagation();
@@ -1108,7 +1114,7 @@ document.addEventListener("keydown", (e) => {
       mpPublic = false;                 // a started game can't be joined from the public list
       mpBroadcastLobbySettings();
       socket.emit("startGame");
-    } else if(mpLobbySel === 7){
+    } else if(mpLobbySel === 8){
       mpPublic = !mpPublic;
       mpBroadcastLobbySettings();
       click();
@@ -1398,7 +1404,7 @@ function drawMpLobbySettings(){
     "Inf Ammo: " + (infAmmoEnabled ? "ON" : "OFF"),
     "Revive Mode: " + (mpReviveMode ? "ON" : "OFF"),
     "Cheats: " + cheatLabel,
-    "Open World (Score): " + (scoreOpenWorld ? "ON" : "OFF"),
+    "Open World: " + (scoreOpenWorld ? "ON" : "OFF"),
     "Public Party: " + (mpPublic ? "ON" : "OFF")
   ];
   if(mpIsHost) rows.push("Start Game");
@@ -1406,15 +1412,17 @@ function drawMpLobbySettings(){
   ctx.font = "14px sans-serif";
   const baseY = canvas.height - 335;
   // settings first, then a gap, then Public Party + Start Game together at the bottom
-  const rowY = i => baseY + 18 + i * 24 + (i >= 7 ? 30 : 0);
+const hideOW = mpGameMode !== "Score";
+  const rowY = i => baseY + 18 + (hideOW && i > 7 ? i - 1 : i) * 24 + (i >= 8 ? 30 : 0);
   ctx.fillStyle = "white";
   ctx.globalAlpha = 0.5;
   ctx.font = "12px sans-serif";
   ctx.fillText("GAME SETTINGS", canvas.width/2-100, baseY);
-  ctx.fillText("PARTY", canvas.width/2-100, rowY(7) - 20);
+  ctx.fillText("PARTY", canvas.width/2-100, rowY(8) - 20);
   ctx.globalAlpha = 1;
   ctx.font = "14px sans-serif";
   rows.forEach((label, i) => {
+    if(i === 7 && hideOW) return;
     const selected = mpIsHost && i === mpLobbySel;
     const isStart = (label === "Start Game");
     ctx.font = isStart ? "18px sans-serif" : "14px sans-serif";
@@ -4540,7 +4548,7 @@ document.addEventListener("keydown", e => {
     } else if(e.key==="ArrowDown") {
       selectedOption = (selectedOption+1)%menuOptions.length;
       playSound("https://file.garden/Zfwe_2Ig9weivlFh/menu%20button.wav");
-    } else if(e.key==="Enter"){
+    } else if(e.key==="Enter" || (e.key==="Shift" && !e.repeat)){
       playSound("https://file.garden/Zfwe_2Ig9weivlFh/menu%20button.wav");
       let choice = menuOptions[selectedOption];
 if(choice==="Start Game"){
@@ -4771,7 +4779,7 @@ if(e.key==="Enter"){
       mpBroadcastLobbySettings();
       playSound("https://file.garden/Zfwe_2Ig9weivlFh/menu%20button.wav");
     } else if(e.key==="Enter" && mpIsHost){
-      if(mpLobbySel === 8){
+      if(mpLobbySel === 9){
         mpBroadcastLobbySettings();
         socket.emit("startGame");
       } else {
