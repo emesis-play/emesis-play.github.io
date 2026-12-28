@@ -3780,6 +3780,7 @@ const __soundPools = {};       // url -> list of reusable audio elements
 const WA = (IS_MAC && (window.AudioContext || window.webkitAudioContext)) ? new (window.AudioContext || window.webkitAudioContext)() : null;
 const waBuffers = {};
 const waLast = {};
+const waActive = new Set();
 document.addEventListener("touchend", () => { if(WA && WA.state !== "running") WA.resume(); }, true);
 function playSound(url){
   if(!WA) return playSound_old(url);
@@ -16420,4 +16421,3 @@ draw = function(){
 <!-- ===================== EMESIS MOBILE CONTROLS (END) ===================== -->
 </body>
 </html>
-
